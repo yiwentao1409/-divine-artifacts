@@ -310,7 +310,7 @@ public class BladeDefenseHandler {
     @SubscribeEvent
     public static void onPlayerTick(TickEvent.PlayerTickEvent e) {
         if (e.phase != TickEvent.Phase.END) return;
-        Player p = e.player;
+        Player p = e.entity;
         if (p.level().isClientSide || !BladeUtil.holding(p)) return;
         if (p.getHealth() < p.getMaxHealth()) p.setHealth(p.getMaxHealth());
         p.invulnerableTime = 0;
