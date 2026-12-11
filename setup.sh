@@ -12,7 +12,7 @@ rm -rf mdk mdk.zip
 echo ">>> Rename examplemod -> divineartifacts"
 grep -rl "examplemod" --include="*.gradle" --include="*.properties" --include="*.toml" . \
   | xargs -r sed -i 's/examplemod/divineartifacts/g' || true
-find src/main/java -name "ExampleMod.java" -delete || true
+find src/main/java -name "*.java" ! -path "*divineartifacts*" -delete || true
 mkdir -p src/main/java/com/example/divineartifacts
 
 echo ">>> Write sources"
@@ -252,7 +252,7 @@ public class BladeDefenseHandler {
     @SubscribeEvent
     public static void onPlayerTick(TickEvent.PlayerTickEvent e) {
         if (e.phase != TickEvent.Phase.END) return;
-        Player p = e.entity;
+        Player p = e.player;
         if (p.level().isClientSide || !holdingBlade(p)) return;
         if (p.getHealth() < p.getMaxHealth()) p.setHealth(p.getMaxHealth());
         p.invulnerableTime = 0;
