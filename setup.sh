@@ -12,7 +12,7 @@ rm -rf mdk mdk.zip
 echo ">>> Rename examplemod -> divineartifacts"
 grep -rl "examplemod" --include="*.gradle" --include="*.properties" --include="*.toml" . \
   | xargs -r sed -i 's/examplemod/divineartifacts/g' || true
-find src/main/java -name "ExampleMod.java" -delete || true
+rm -rf src/main/java/com/example/examplemod
 mkdir -p src/main/java/com/example/divineartifacts
 
 echo ">>> Write sources"
