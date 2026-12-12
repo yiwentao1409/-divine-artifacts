@@ -32,7 +32,10 @@ cat >> build.gradle.new <<'EOF'
 apply plugin: 'org.spongepowered.mixin'
 
 repositories {
-    maven { url = 'https://repo.spongepowered.org/repository/maven-public/' }
+    maven {
+        url = 'https://repo.spongepowered.org/repository/maven-public/'
+        content { includeGroup 'org.spongepowered' }
+    }
 }
 
 mixin {
