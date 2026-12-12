@@ -162,10 +162,6 @@ public class ThunderBladeItem extends SwordItem {
             }
             // 终极兜底：直写 removalReason 字段，无视任何 setRemoved/remove 重写
             ((EntityAccessor) target).da$setRemovalReason(Entity.RemovalReason.KILLED);
-            if (target instanceof ServerPlayer sp) {
-                sp.connection.disconnect(Component.translatable(
-                        "item.divineartifacts.thunder_blade.erased"));
-            }
         } finally {
             BladeUtil.end();
         }
