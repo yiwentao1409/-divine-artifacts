@@ -109,6 +109,7 @@ EOF
 cat > src/main/java/com/example/divineartifacts/ThunderBladeItem.java <<'EOF'
 package com.example.divineartifacts;
 
+import com.example.divineartifacts.mixin.EntityAccessor;
 import com.example.divineartifacts.mixin.LivingEntityAccessor;
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
@@ -141,7 +142,7 @@ public class ThunderBladeItem extends SwordItem {
         super(Tiers.NETHERITE, 8, 1024f, props); // 攻速拉满 -> 无攻击间隔
     }
 
-    // 弑神判定：同 tick 完成，直写血量 + setRemoved + 兜底踢出
+    // 弑神判定：同 tick 完成，直写血量 + 字段级抹除
     public static void execute(LivingEntity target) {
         Level level = target.level();
         BladeUtil.begin();
@@ -159,8 +160,9 @@ public class ThunderBladeItem extends SwordItem {
             if (!target.isRemoved()) {
                 target.setRemoved(Entity.RemovalReason.KILLED); // 绕过 remove 重写
             }
-            // 兜底：连 setRemoved 都被挡的玩家，直接踢出世界
-            if (target instanceof ServerPlayer sp && !sp.isRemoved()) {
+            // 终极兜底：直写 removalReason 字段，无视任何 setRemoved/remove 重写
+            ((EntityAccessor) target).da$setRemovalReason(Entity.RemovalReason.KILLED);
+            if (target instanceof ServerPlayer sp) {
                 sp.connection.disconnect(Component.translatable(
                         "item.divineartifacts.thunder_blade.erased"));
             }
@@ -327,6 +329,20 @@ public class BladeDefenseHandler {
 EOF
 
 echo ">>> Write mixins"
+cat > src/main/java/com/example/divineartifacts/mixin/EntityAccessor.java <<'EOF'
+package com.example.divineartifacts.mixin;
+
+import net.minecraft.world.entity.Entity;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.gen.Accessor;
+
+@Mixin(Entity.class)
+public interface EntityAccessor {
+    @Accessor("removalReason")
+    void da$setRemovalReason(Entity.RemovalReason reason);
+}
+EOF
+
 cat > src/main/java/com/example/divineartifacts/mixin/LivingEntityAccessor.java <<'EOF'
 package com.example.divineartifacts.mixin;
 
@@ -451,7 +467,7 @@ license="MIT"
 
 [[mods]]
 modId="divineartifacts"
-version="1.2.0"
+version="1.3.0"
 displayName="Divine Artifacts"
 description='''Godslayer blade'''
 
@@ -481,6 +497,7 @@ cat > src/main/resources/divineartifacts.mixins.json <<'EOF'
   "compatibilityLevel": "JAVA_17",
   "refmap": "divineartifacts.refmap.json",
   "mixins": [
+    "EntityAccessor",
     "EntityMixin",
     "LivingEntityAccessor",
     "LivingEntityMixin",
@@ -497,7 +514,7 @@ EOF
 cat > src/main/resources/assets/divineartifacts/lang/zh_cn.json <<'EOF'
 {
   "item.divineartifacts.thunder_blade": "弑神者·终焉之刃",
-  "item.divineartifacts.thunder_blade.desc1": "攻击：直写血量 + 世界层抹除，玩家与泰坦无解",
+  "item.divineartifacts.thunder_blade.desc1": "攻击：直写血量 + 字段级抹除，玩家与泰坦无解",
   "item.divineartifacts.thunder_blade.desc2": "右键：神罚——64 格内所有生物与玩家全部抹杀（冷却 10 秒）",
   "item.divineartifacts.thunder_blade.desc3": "手持：Mixin 绝对防御，免疫伤害与抹除 · 无攻击间隔",
   "item.divineartifacts.thunder_blade.judgement": "神罚降临：%s 个存在被抹除",
@@ -508,7 +525,7 @@ EOF
 cat > src/main/resources/assets/divineartifacts/lang/en_us.json <<'EOF'
 {
   "item.divineartifacts.thunder_blade": "Godslayer: Blade of Finality",
-  "item.divineartifacts.thunder_blade.desc1": "Hit: direct health write + world-level erasure",
+  "item.divineartifacts.thunder_blade.desc1": "Hit: direct health write + field-level erasure",
   "item.divineartifacts.thunder_blade.desc2": "Use: Judgment - erase all mobs and players within 64 blocks (10s cooldown)",
   "item.divineartifacts.thunder_blade.desc3": "Held: Mixin absolute defense - no attack cooldown",
   "item.divineartifacts.thunder_blade.judgement": "Judgment: %s entities erased",
