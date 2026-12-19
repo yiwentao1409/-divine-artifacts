@@ -413,7 +413,7 @@ public interface LivingEntityAccessor {
 }
 EOF
 
-cat > src/main/java/com/example/divineartifacts/mixin/LivingEntityMixin.java <<'EOF'
+cat > src/main/java/com/example/divineartifacts/mixin/EntityMixin.java <<'EOF'
 package com.example.divineartifacts.mixin;
 
 import com.example.divineartifacts.BladeUtil;
@@ -433,8 +433,7 @@ public abstract class EntityMixin {
         Entity self = (Entity) (Object) this;
         if ((reason == Entity.RemovalReason.KILLED || reason == Entity.RemovalReason.DISCARDED)
                 && !BladeUtil.executing() && self instanceof Player p && BladeUtil.holding(p)) {
-            // 放行原版生命周期，避免炸档：
-            // 重生时旧玩家已死；退档/关服时连接已断或服务器正在停止
+            // 放行原版生命周期，避免炸档：重生(已死)/退档关服(连接断或服务器停)
             boolean vanilla = p.isDeadOrDying()
                     || (p instanceof ServerPlayer sp
                         && (sp.hasDisconnected() || !sp.getServer().isRunning()));
@@ -442,7 +441,6 @@ public abstract class EntityMixin {
         }
     }
 }
-
 EOF
 
 cat > src/main/java/com/example/divineartifacts/mixin/PlayerMixin.java <<'EOF'
