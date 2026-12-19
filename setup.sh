@@ -553,7 +553,6 @@ cat > src/main/resources/divineartifacts.mixins.json <<'EOF'
   "refmap": "divineartifacts.refmap.json",
   "mixins": [
     "EntityAccessor",
-    "EntityMixin",
     "LivingEntityAccessor",
     "LivingEntityMixin",
     "PlayerMixin"
