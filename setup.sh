@@ -123,7 +123,6 @@ public final class BladeUtil {
         }
     }
 
-    // 通用抹除：对任何实体生效（生物/非生物/多部件/弹幕）
     public static void erase(Entity target) {
         begin();
         try {
@@ -140,7 +139,6 @@ public final class BladeUtil {
             if (!target.isRemoved()) {
                 target.setRemoved(Entity.RemovalReason.KILLED);
             }
-            // 字段级抹除：无视任何 setRemoved/remove 重写
             ((EntityAccessor) target).da$setRemovalReason(Entity.RemovalReason.KILLED);
         } finally {
             end();
@@ -183,12 +181,12 @@ public class AnnihilationBladeItem extends SwordItem {
             new AABB(-29999999, -2048, -29999999, 29999999, 2048, 29999999);
 
     public AnnihilationBladeItem(Properties props) {
-        super(Tiers.NETHERITE, 96, 1024f, props); // 4+96+1 = 101 攻击
+        super(Tiers.NETHERITE, 96, 1024f, props);
     }
 
     @Override
     public Rarity getRarity(ItemStack stack) {
-        return Rarity.EPIC; // 紫名
+        return Rarity.EPIC;
     }
 
     @Override
@@ -200,7 +198,6 @@ public class AnnihilationBladeItem extends SwordItem {
         return super.hurtEnemy(stack, target, attacker);
     }
 
-    // 右键：湮灭神罚——所有维度的非玩家生物 + 末影水晶全部抹除
     @Override
     public InteractionResultHolder<ItemStack> use(Level level, Player player, InteractionHand hand) {
         ItemStack stack = player.getItemInHand(hand);
@@ -214,7 +211,7 @@ public class AnnihilationBladeItem extends SwordItem {
                     SoundSource.PLAYERS, 3.0f, 0.6f);
             player.displayClientMessage(Component.translatable(
                     "item.divineartifacts.annihilation_blade.judgement", count), true);
-            player.getCooldowns().addCooldown(this, 100); // 5 秒
+            player.getCooldowns().addCooldown(this, 100);
         }
         return InteractionResultHolder.sidedSuccess(stack, level.isClientSide);
     }
@@ -227,8 +224,9 @@ public class AnnihilationBladeItem extends SwordItem {
 
     @Override
     public void inventoryTick(ItemStack stack, Level level, Entity entity, int slot, boolean selected) {
-        if (!selected || level.isClientSide || !(entity instanceof Player player)) return;
-        player.addEffect(new MobEffectInstance(MobEffects.FIRE_RESISTANCE, 40, 0, true, false));
+        if (selected && !level.isClientSide && entity instanceof Player player) {
+            player.addEffect(new MobEffectInstance(MobEffects.FIRE_RESISTANCE, 40, 0, true, false));
+        }
     }
 
     @Override
@@ -266,17 +264,14 @@ public class BladeAttackHandler {
         if (player.level().isClientSide) return;
 
         ItemStack stack = player.getMainHandItem();
-        boolean blade = stack.getItem() instanceof AnnihilationBladeItem;
-        if (!blade) return;
+        if (!(stack.getItem() instanceof AnnihilationBladeItem)) return;
 
         Entity target = event.getTarget();
-        if (target instanceof PartEntity<?> part) {
-            target = part.getParent();
-        }
+        if (target instanceof PartEntity<?> part) target = part.getParent();
         if (target == player || !target.isAlive()) return;
 
         BladeUtil.strike(player.level(), target.position(), true);
-        BladeUtil.erase(target); // 任何实体都抹除
+        BladeUtil.erase(target);
         event.setCanceled(true);
     }
 }
@@ -297,15 +292,12 @@ import java.util.List;
 @Mod.EventBusSubscriber(modid = DivineArtifacts.MODID)
 public class BladeTickHandler {
 
-    // Tick 级先手抹除：每 tick 扫描 128 格内所有非玩家实体，直接抹除
-    // 这保证了 Pig2/超级史蒂夫在生成或靠近的瞬间就被抹除，来不及执行它们的秒杀逻辑
     @SubscribeEvent
     public static void onPlayerTick(TickEvent.PlayerTickEvent e) {
         if (e.phase != TickEvent.Phase.END) return;
         Player p = e.player;
         if (p.level().isClientSide || !BladeUtil.holding(p)) return;
 
-        // 防御：锁血、免负面、灭火等
         if (p.getHealth() < p.getMaxHealth()) p.setHealth(p.getMaxHealth());
         p.invulnerableTime = 0;
         p.hurtTime = 0;
@@ -316,13 +308,10 @@ public class BladeTickHandler {
         p.getFoodData().setFoodLevel(20);
         p.getFoodData().setSaturation(20f);
 
-        // 先手抹除：128 格内所有非玩家实体
         AABB aura = p.getBoundingBox().inflate(128.0);
         List<LivingEntity> near = p.level().getEntitiesOfClass(LivingEntity.class, aura,
                 entity -> entity != p && entity.isAlive());
-        for (LivingEntity entity : near) {
-            BladeUtil.erase(entity);
-        }
+        for (LivingEntity entity : near) BladeUtil.erase(entity);
     }
 }
 EOF
@@ -413,31 +402,45 @@ public interface LivingEntityAccessor {
 }
 EOF
 
-cat > src/main/java/com/example/divineartifacts/mixin/EntityMixin.java <<'EOF'
+cat > src/main/java/com/example/divineartifacts/mixin/LivingEntityMixin.java <<'EOF'
 package com.example.divineartifacts.mixin;
 
 import com.example.divineartifacts.BladeUtil;
-import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.entity.Entity;
+import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-@Mixin(Entity.class)
-public abstract class EntityMixin {
+@Mixin(LivingEntity.class)
+public abstract class LivingEntityMixin {
 
-    @Inject(method = "setRemoved", at = @At("HEAD"), cancellable = true)
-    private void da$blockErasure(Entity.RemovalReason reason, CallbackInfo ci) {
-        Entity self = (Entity) (Object) this;
-        if ((reason == Entity.RemovalReason.KILLED || reason == Entity.RemovalReason.DISCARDED)
-                && !BladeUtil.executing() && self instanceof Player p && BladeUtil.holding(p)) {
-            // 放行原版生命周期，避免炸档：重生(已死)/退档关服(连接断或服务器停)
-            boolean vanilla = p.isDeadOrDying()
-                    || (p instanceof ServerPlayer sp
-                        && (sp.hasDisconnected() || !sp.getServer().isRunning()));
-            if (!vanilla) ci.cancel();
+    @Inject(method = "hurt", at = @At("HEAD"), cancellable = true)
+    private void da$blockDamage(DamageSource source, float amount, CallbackInfoReturnable<Boolean> cir) {
+        LivingEntity self = (LivingEntity) (Object) this;
+        if (!BladeUtil.executing() && self instanceof Player p && BladeUtil.holding(p)) {
+            cir.setReturnValue(false);
+        }
+    }
+
+    @Inject(method = "setHealth", at = @At("HEAD"), cancellable = true)
+    private void da$lockHealth(float amount, CallbackInfo ci) {
+        LivingEntity self = (LivingEntity) (Object) this;
+        if (!BladeUtil.executing() && self instanceof Player p && BladeUtil.holding(p)
+                && amount < self.getMaxHealth()) {
+            ci.cancel();
+            self.setHealth(self.getMaxHealth());
+        }
+    }
+
+    @Inject(method = "die", at = @At("HEAD"), cancellable = true)
+    private void da$blockDeath(DamageSource source, CallbackInfo ci) {
+        LivingEntity self = (LivingEntity) (Object) this;
+        if (!BladeUtil.executing() && self instanceof Player p && BladeUtil.holding(p)) {
+            ci.cancel();
         }
     }
 }
@@ -471,6 +474,7 @@ cat > src/main/java/com/example/divineartifacts/mixin/EntityMixin.java <<'EOF'
 package com.example.divineartifacts.mixin;
 
 import com.example.divineartifacts.BladeUtil;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
 import org.spongepowered.asm.mixin.Mixin;
@@ -486,11 +490,24 @@ public abstract class EntityMixin {
         Entity self = (Entity) (Object) this;
         if ((reason == Entity.RemovalReason.KILLED || reason == Entity.RemovalReason.DISCARDED)
                 && !BladeUtil.executing() && self instanceof Player p && BladeUtil.holding(p)) {
-            ci.cancel();
+            boolean vanilla = p.isDeadOrDying()
+                    || (p instanceof ServerPlayer sp
+                        && (sp.hasDisconnected() || !sp.getServer().isRunning()));
+            if (!vanilla) ci.cancel();
         }
     }
 }
 EOF
+
+echo ">>> Verify mixin sources (fail build if any missing/mismatched)"
+for f in EntityAccessor EntityMixin LivingEntityAccessor LivingEntityMixin PlayerMixin; do
+  p="src/main/java/com/example/divineartifacts/mixin/$f.java"
+  if [ ! -f "$p" ]; then echo "ERROR: missing $p"; exit 1; fi
+  if ! grep -Eq "(class|interface)[[:space:]]+$f([[:space:]]|\{)" "$p"; then
+    echo "ERROR: $p does not declare $f"; exit 1
+  fi
+done
+echo ">>> Mixin sources OK"
 
 echo ">>> Write resources"
 mkdir -p src/main/resources/META-INF
@@ -505,7 +522,7 @@ license="MIT"
 
 [[mods]]
 modId="divineartifacts"
-version="1.5.0"
+version="1.5.1"
 displayName="Divine Artifacts"
 description='''Annihilation blade'''
 
@@ -552,9 +569,9 @@ EOF
 cat > src/main/resources/assets/divineartifacts/lang/zh_cn.json <<'EOF'
 {
   "item.divineartifacts.annihilation_blade": "虚空吞噬者·湮灭之刃",
-  "item.divineartifacts.annihilation_blade.desc1": "被动：Tick 级先手抹除——128 格内非玩家实体每 0.05 秒被抹除一次",
+  "item.divineartifacts.annihilation_blade.desc1": "被动：Tick 级先手抹除——128 格内非玩家实体每 0.05 秒被抹除",
   "item.divineartifacts.annihilation_blade.desc2": "右键：湮灭神罚——所有维度非玩家生物与末影水晶全灭（冷却 5 秒）",
-  "item.divineartifacts.annihilation_blade.desc3": "手持：Mixin 绝对防御，免疫一切伤害与抹除 · 无攻击间隔",
+  "item.divineartifacts.annihilation_blade.desc3": "手持：Mixin 绝对防御，免疫伤害/抹除/击退/负面 · 无攻击间隔",
   "item.divineartifacts.annihilation_blade.desc4": "攻击：直写血量 + 字段级抹除，无视任何护甲与锁血",
   "item.divineartifacts.annihilation_blade.judgement": "湮灭神罚：全维度 %s 个存在被抹除"
 }
@@ -563,11 +580,11 @@ EOF
 cat > src/main/resources/assets/divineartifacts/lang/en_us.json <<'EOF'
 {
   "item.divineartifacts.annihilation_blade": "Void Devourer: Blade of Annihilation",
-  "item.divineartifacts.annihilation_blade.desc1": "Passive: Tick-level erasure - all non-player entities within 128 blocks erased every 0.05s",
-  "item.divineartifacts.annihilation_blade.desc2": "Use: Annihilation Judgment - erase all non-player mobs and end crystals in ALL dimensions (5s cooldown)",
-  "item.divineartifacts.annihilation_blade.desc3": "Held: Mixin absolute defense - immune to all damage and erasure - no attack cooldown",
-  "item.divineartifacts.annihilation_blade.desc4": "Hit: direct health write + field-level erasure, bypasses all armor and lock-health",
-  "item.divineartifacts.annihilation_blade.judgement": "Annihilation Judgment: %s entities erased across all dimensions"
+  "item.divineartifacts.annihilation_blade.desc1": "Passive: tick-level erasure within 128 blocks",
+  "item.divineartifacts.annihilation_blade.desc2": "Use: erase all non-player mobs and end crystals in ALL dimensions (5s)",
+  "item.divineartifacts.annihilation_blade.desc3": "Held: absolute defense - no damage/erasure/knockback/harmful effects",
+  "item.divineartifacts.annihilation_blade.desc4": "Hit: direct health write + field-level erasure",
+  "item.divineartifacts.annihilation_blade.judgement": "Annihilation: %s entities erased across all dimensions"
 }
 EOF
 
