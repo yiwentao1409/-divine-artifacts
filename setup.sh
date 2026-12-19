@@ -417,44 +417,32 @@ cat > src/main/java/com/example/divineartifacts/mixin/LivingEntityMixin.java <<'
 package com.example.divineartifacts.mixin;
 
 import com.example.divineartifacts.BladeUtil;
-import net.minecraft.world.damagesource.DamageSource;
-import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-@Mixin(LivingEntity.class)
-public abstract class LivingEntityMixin {
+@Mixin(Entity.class)
+public abstract class EntityMixin {
 
-    @Inject(method = "hurt", at = @At("HEAD"), cancellable = true)
-    private void da$blockDamage(DamageSource source, float amount, CallbackInfoReturnable<Boolean> cir) {
-        LivingEntity self = (LivingEntity) (Object) this;
-        if (!BladeUtil.executing() && self instanceof Player p && BladeUtil.holding(p)) {
-            cir.setReturnValue(false);
-        }
-    }
-
-    @Inject(method = "setHealth", at = @At("HEAD"), cancellable = true)
-    private void da$lockHealth(float amount, CallbackInfo ci) {
-        LivingEntity self = (LivingEntity) (Object) this;
-        if (!BladeUtil.executing() && self instanceof Player p && BladeUtil.holding(p)
-                && amount < self.getMaxHealth()) {
-            ci.cancel();
-            self.setHealth(self.getMaxHealth());
-        }
-    }
-
-    @Inject(method = "die", at = @At("HEAD"), cancellable = true)
-    private void da$blockDeath(DamageSource source, CallbackInfo ci) {
-        LivingEntity self = (LivingEntity) (Object) this;
-        if (!BladeUtil.executing() && self instanceof Player p && BladeUtil.holding(p)) {
-            ci.cancel();
+    @Inject(method = "setRemoved", at = @At("HEAD"), cancellable = true)
+    private void da$blockErasure(Entity.RemovalReason reason, CallbackInfo ci) {
+        Entity self = (Entity) (Object) this;
+        if ((reason == Entity.RemovalReason.KILLED || reason == Entity.RemovalReason.DISCARDED)
+                && !BladeUtil.executing() && self instanceof Player p && BladeUtil.holding(p)) {
+            // 放行原版生命周期，避免炸档：
+            // 重生时旧玩家已死；退档/关服时连接已断或服务器正在停止
+            boolean vanilla = p.isDeadOrDying()
+                    || (p instanceof ServerPlayer sp
+                        && (sp.hasDisconnected() || !sp.getServer().isRunning()));
+            if (!vanilla) ci.cancel();
         }
     }
 }
+
 EOF
 
 cat > src/main/java/com/example/divineartifacts/mixin/PlayerMixin.java <<'EOF'
