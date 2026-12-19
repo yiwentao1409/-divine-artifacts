@@ -70,8 +70,8 @@ public class DivineArtifacts {
     public static final DeferredRegister<Item> ITEMS =
             DeferredRegister.create(ForgeRegistries.ITEMS, MODID);
 
-    public static final RegistryObject<Item> GODSLAYER = ITEMS.register("thunder_blade",
-            () -> new ThunderBladeItem(new Item.Properties().stacksTo(1).fireResistant()));
+    public static final RegistryObject<Item> ANNIHILATION = ITEMS.register("annihilation_blade",
+            () -> new AnnihilationBladeItem(new Item.Properties().stacksTo(1).fireResistant()));
 
     public DivineArtifacts() {
         IEventBus bus = FMLJavaModLoadingContext.get().getModEventBus();
@@ -81,7 +81,7 @@ public class DivineArtifacts {
 
     private void buildCreativeTab(BuildCreativeModeTabContentsEvent event) {
         if (event.getTabKey() == CreativeModeTabs.COMBAT) {
-            event.accept(GODSLAYER.get());
+            event.accept(ANNIHILATION.get());
         }
     }
 }
@@ -90,85 +90,29 @@ EOF
 cat > src/main/java/com/example/divineartifacts/BladeUtil.java <<'EOF'
 package com.example.divineartifacts;
 
-import net.minecraft.world.entity.player.Player;
-
-public final class BladeUtil {
-    // 抹除执行中标记：本方的抹除优先于对方的持剑防御
-    private static final ThreadLocal<Boolean> EXECUTING = ThreadLocal.withInitial(() -> false);
-
-    private BladeUtil() {}
-
-    public static boolean holding(Player p) {
-        return p.getMainHandItem().getItem() instanceof ThunderBladeItem
-            || p.getOffhandItem().getItem() instanceof ThunderBladeItem;
-    }
-
-    public static boolean executing() { return EXECUTING.get(); }
-    public static void begin() { EXECUTING.set(true); }
-    public static void end() { EXECUTING.set(false); }
-}
-EOF
-
-cat > src/main/java/com/example/divineartifacts/ThunderBladeItem.java <<'EOF'
-package com.example.divineartifacts;
-
 import com.example.divineartifacts.mixin.EntityAccessor;
 import com.example.divineartifacts.mixin.LivingEntityAccessor;
-import net.minecraft.ChatFormatting;
-import net.minecraft.network.chat.Component;
-import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.sounds.SoundEvents;
-import net.minecraft.sounds.SoundSource;
-import net.minecraft.world.InteractionHand;
-import net.minecraft.world.InteractionResultHolder;
-import net.minecraft.world.effect.MobEffectInstance;
-import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LightningBolt;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.SwordItem;
-import net.minecraft.world.item.Tiers;
-import net.minecraft.world.item.TooltipFlag;
 import net.minecraft.world.level.Level;
-import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
-import org.jetbrains.annotations.Nullable;
 
-import java.util.List;
+public final class BladeUtil {
+    private static final ThreadLocal<Boolean> EXECUTING = ThreadLocal.withInitial(() -> false);
 
-public class ThunderBladeItem extends SwordItem {
+    private BladeUtil() {}
 
-    public ThunderBladeItem(Properties props) {
-        super(Tiers.NETHERITE, 8, 1024f, props); // 攻速拉满 -> 无攻击间隔
+    public static boolean holding(Player p) {
+        return p.getMainHandItem().getItem() instanceof AnnihilationBladeItem
+            || p.getOffhandItem().getItem() instanceof AnnihilationBladeItem;
     }
 
-    // 弑神判定：同 tick 完成，直写血量 + 字段级抹除
-    public static void execute(LivingEntity target) {
-        Level level = target.level();
-        BladeUtil.begin();
-        try {
-            target.invulnerableTime = 0;
-            target.hurt(level.damageSources().genericKill(), Float.MAX_VALUE);
-
-            if (!target.isRemoved()) {
-                // 直写实体数据，绕过任何 setHealth 重写/锁血
-                target.getEntityData().set(LivingEntityAccessor.da$healthId(), 0.0f);
-                if (target instanceof Player) {
-                    target.die(level.damageSources().genericKill());
-                }
-            }
-            if (!target.isRemoved()) {
-                target.setRemoved(Entity.RemovalReason.KILLED); // 绕过 remove 重写
-            }
-            // 终极兜底：直写 removalReason 字段，无视任何 setRemoved/remove 重写
-            ((EntityAccessor) target).da$setRemovalReason(Entity.RemovalReason.KILLED);
-        } finally {
-            BladeUtil.end();
-        }
-    }
+    public static boolean executing() { return EXECUTING.get(); }
+    public static void begin() { EXECUTING.set(true); }
+    public static void end() { EXECUTING.set(false); }
 
     public static void strike(Level level, Vec3 pos, boolean visualOnly) {
         LightningBolt bolt = EntityType.LIGHTNING_BOLT.create(level);
@@ -179,41 +123,112 @@ public class ThunderBladeItem extends SwordItem {
         }
     }
 
+    // 通用抹除：对任何实体生效（生物/非生物/多部件/弹幕）
+    public static void erase(Entity target) {
+        begin();
+        try {
+            if (target instanceof LivingEntity living) {
+                living.invulnerableTime = 0;
+                living.hurt(living.level().damageSources().genericKill(), Float.MAX_VALUE);
+                if (!target.isRemoved()) {
+                    living.getEntityData().set(LivingEntityAccessor.da$healthId(), 0.0f);
+                    if (living instanceof Player) {
+                        living.die(living.level().damageSources().genericKill());
+                    }
+                }
+            }
+            if (!target.isRemoved()) {
+                target.setRemoved(Entity.RemovalReason.KILLED);
+            }
+            // 字段级抹除：无视任何 setRemoved/remove 重写
+            ((EntityAccessor) target).da$setRemovalReason(Entity.RemovalReason.KILLED);
+        } finally {
+            end();
+        }
+    }
+}
+EOF
+
+cat > src/main/java/com/example/divineartifacts/AnnihilationBladeItem.java <<'EOF'
+package com.example.divineartifacts;
+
+import net.minecraft.ChatFormatting;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResultHolder;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.EndCrystal;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Rarity;
+import net.minecraft.world.item.SwordItem;
+import net.minecraft.world.item.Tiers;
+import net.minecraft.world.item.TooltipFlag;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.AABB;
+import org.jetbrains.annotations.Nullable;
+
+import java.util.List;
+import java.util.function.Predicate;
+
+public class AnnihilationBladeItem extends SwordItem {
+
+    private static final AABB WORLD_BOX =
+            new AABB(-29999999, -2048, -29999999, 29999999, 2048, 29999999);
+
+    public AnnihilationBladeItem(Properties props) {
+        super(Tiers.NETHERITE, 96, 1024f, props); // 4+96+1 = 101 攻击
+    }
+
+    @Override
+    public Rarity getRarity(ItemStack stack) {
+        return Rarity.EPIC; // 紫名
+    }
+
     @Override
     public boolean hurtEnemy(ItemStack stack, LivingEntity target, LivingEntity attacker) {
         if (!attacker.level().isClientSide) {
-            strike(attacker.level(), target.position(), true);
-            execute(target);
+            BladeUtil.strike(attacker.level(), target.position(), true);
+            BladeUtil.erase(target);
         }
         return super.hurtEnemy(stack, target, attacker);
     }
 
+    // 右键：湮灭神罚——所有维度的非玩家生物 + 末影水晶全部抹除
     @Override
     public InteractionResultHolder<ItemStack> use(Level level, Player player, InteractionHand hand) {
         ItemStack stack = player.getItemInHand(hand);
-        if (!level.isClientSide) {
-            AABB area = player.getBoundingBox().inflate(64.0);
-            List<LivingEntity> targets = level.getEntitiesOfClass(LivingEntity.class, area,
-                    e -> e != player && e.isAlive());
-            int bolts = 0;
-            for (LivingEntity e : targets) {
-                if (bolts++ < 16) strike(level, e.position(), true);
-                execute(e);
+        if (!level.isClientSide && level.getServer() != null) {
+            int count = 0;
+            for (ServerLevel sl : level.getServer().getAllLevels()) {
+                count += purge(sl, LivingEntity.class, e -> !(e instanceof Player) && e.isAlive());
+                count += purge(sl, EndCrystal.class, e -> true);
             }
-            level.playSound(null, player.blockPosition(), SoundEvents.WITHER_DEATH,
-                    SoundSource.PLAYERS, 2.0f, 0.8f);
+            level.playSound(null, player.blockPosition(), SoundEvents.ENDER_DRAGON_DEATH,
+                    SoundSource.PLAYERS, 3.0f, 0.6f);
             player.displayClientMessage(Component.translatable(
-                    "item.divineartifacts.thunder_blade.judgement", targets.size()), true);
-            player.getCooldowns().addCooldown(this, 200);
+                    "item.divineartifacts.annihilation_blade.judgement", count), true);
+            player.getCooldowns().addCooldown(this, 100); // 5 秒
         }
         return InteractionResultHolder.sidedSuccess(stack, level.isClientSide);
     }
 
+    private <T extends Entity> int purge(ServerLevel sl, Class<T> cls, Predicate<T> filter) {
+        List<T> list = sl.getEntitiesOfClass(cls, WORLD_BOX, filter);
+        for (T e : list) BladeUtil.erase(e);
+        return list.size();
+    }
+
     @Override
     public void inventoryTick(ItemStack stack, Level level, Entity entity, int slot, boolean selected) {
-        if (selected && !level.isClientSide && entity instanceof Player player) {
-            player.addEffect(new MobEffectInstance(MobEffects.FIRE_RESISTANCE, 40, 0, true, false));
-        }
+        if (!selected || level.isClientSide || !(entity instanceof Player player)) return;
+        player.addEffect(new MobEffectInstance(MobEffects.FIRE_RESISTANCE, 40, 0, true, false));
     }
 
     @Override
@@ -223,9 +238,10 @@ public class ThunderBladeItem extends SwordItem {
 
     @Override
     public void appendHoverText(ItemStack stack, @Nullable Level level, List<Component> tooltip, TooltipFlag flag) {
-        tooltip.add(Component.translatable("item.divineartifacts.thunder_blade.desc1").withStyle(ChatFormatting.GRAY));
-        tooltip.add(Component.translatable("item.divineartifacts.thunder_blade.desc2").withStyle(ChatFormatting.GRAY));
-        tooltip.add(Component.translatable("item.divineartifacts.thunder_blade.desc3").withStyle(ChatFormatting.GOLD));
+        tooltip.add(Component.translatable("item.divineartifacts.annihilation_blade.desc1").withStyle(ChatFormatting.GRAY));
+        tooltip.add(Component.translatable("item.divineartifacts.annihilation_blade.desc2").withStyle(ChatFormatting.GRAY));
+        tooltip.add(Component.translatable("item.divineartifacts.annihilation_blade.desc3").withStyle(ChatFormatting.GRAY));
+        tooltip.add(Component.translatable("item.divineartifacts.annihilation_blade.desc4").withStyle(ChatFormatting.GOLD));
     }
 }
 EOF
@@ -234,7 +250,6 @@ cat > src/main/java/com/example/divineartifacts/BladeAttackHandler.java <<'EOF'
 package com.example.divineartifacts;
 
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.entity.PartEntity;
@@ -251,16 +266,62 @@ public class BladeAttackHandler {
         if (player.level().isClientSide) return;
 
         ItemStack stack = player.getMainHandItem();
-        if (!(stack.getItem() instanceof ThunderBladeItem)) return;
+        boolean blade = stack.getItem() instanceof AnnihilationBladeItem;
+        if (!blade) return;
 
         Entity target = event.getTarget();
         if (target instanceof PartEntity<?> part) {
             target = part.getParent();
         }
-        if (target instanceof LivingEntity living && living != player && living.isAlive()) {
-            ThunderBladeItem.strike(player.level(), target.position(), true);
-            ThunderBladeItem.execute(living);
-            event.setCanceled(true);
+        if (target == player || !target.isAlive()) return;
+
+        BladeUtil.strike(player.level(), target.position(), true);
+        BladeUtil.erase(target); // 任何实体都抹除
+        event.setCanceled(true);
+    }
+}
+EOF
+
+cat > src/main/java/com/example/divineartifacts/BladeTickHandler.java <<'EOF'
+package com.example.divineartifacts;
+
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.phys.AABB;
+import net.minecraftforge.event.TickEvent;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.common.Mod;
+
+import java.util.List;
+
+@Mod.EventBusSubscriber(modid = DivineArtifacts.MODID)
+public class BladeTickHandler {
+
+    // Tick 级先手抹除：每 tick 扫描 128 格内所有非玩家实体，直接抹除
+    // 这保证了 Pig2/超级史蒂夫在生成或靠近的瞬间就被抹除，来不及执行它们的秒杀逻辑
+    @SubscribeEvent
+    public static void onPlayerTick(TickEvent.PlayerTickEvent e) {
+        if (e.phase != TickEvent.Phase.END) return;
+        Player p = e.player;
+        if (p.level().isClientSide || !BladeUtil.holding(p)) return;
+
+        // 防御：锁血、免负面、灭火等
+        if (p.getHealth() < p.getMaxHealth()) p.setHealth(p.getMaxHealth());
+        p.invulnerableTime = 0;
+        p.hurtTime = 0;
+        p.clearFire();
+        p.setRemainingFireTicks(0);
+        p.fallDistance = 0f;
+        p.removeAllEffects();
+        p.getFoodData().setFoodLevel(20);
+        p.getFoodData().setSaturation(20f);
+
+        // 先手抹除：128 格内所有非玩家实体
+        AABB aura = p.getBoundingBox().inflate(128.0);
+        List<LivingEntity> near = p.level().getEntitiesOfClass(LivingEntity.class, aura,
+                entity -> entity != p && entity.isAlive());
+        for (LivingEntity entity : near) {
+            BladeUtil.erase(entity);
         }
     }
 }
@@ -269,14 +330,13 @@ EOF
 cat > src/main/java/com/example/divineartifacts/BladeDefenseHandler.java <<'EOF'
 package com.example.divineartifacts;
 
-import net.minecraft.world.effect.MobEffectInstance;
-import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.player.Player;
-import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.entity.living.LivingAttackEvent;
 import net.minecraftforge.event.entity.living.LivingDamageEvent;
 import net.minecraftforge.event.entity.living.LivingDeathEvent;
 import net.minecraftforge.event.entity.living.LivingHurtEvent;
+import net.minecraftforge.event.entity.living.LivingKnockBackEvent;
+import net.minecraftforge.event.entity.living.MobEffectEvent;
 import net.minecraftforge.eventbus.api.EventPriority;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
@@ -304,25 +364,19 @@ public class BladeDefenseHandler {
     public static void onDeath(LivingDeathEvent e) {
         if (e.getEntity() instanceof Player p && shielded(p)) {
             e.setCanceled(true);
-            p.setHealth(p.getMaxHealth());
+            e.getEntity().setHealth(e.getEntity().getMaxHealth());
         }
     }
-
-    @SubscribeEvent
-    public static void onPlayerTick(TickEvent.PlayerTickEvent e) {
-        if (e.phase != TickEvent.Phase.END) return;
-        Player p = e.player;
-        if (p.level().isClientSide || !BladeUtil.holding(p)) return;
-        if (p.getHealth() < p.getMaxHealth()) p.setHealth(p.getMaxHealth());
-        p.invulnerableTime = 0;
-        p.hurtTime = 0;
-        p.clearFire();
-        p.setRemainingFireTicks(0);
-        p.fallDistance = 0f;
-        p.removeAllEffects();
-        p.addEffect(new MobEffectInstance(MobEffects.FIRE_RESISTANCE, 40, 0, true, false));
-        p.getFoodData().setFoodLevel(20);
-        p.getFoodData().setSaturation(20f);
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public static void onKnockBack(LivingKnockBackEvent e) {
+        if (e.getEntity() instanceof Player p && shielded(p)) e.setCanceled(true);
+    }
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public static void onEffectAdded(MobEffectEvent.Added e) {
+        if (e.getEntity() instanceof Player p && shielded(p)
+                && !e.getEffectInstance().getEffect().isBeneficial()) {
+            e.setCanceled(true);
+        }
     }
 }
 EOF
@@ -389,7 +443,7 @@ public abstract class LivingEntityMixin {
         if (!BladeUtil.executing() && self instanceof Player p && BladeUtil.holding(p)
                 && amount < self.getMaxHealth()) {
             ci.cancel();
-            self.setHealth(self.getMaxHealth()); // 递归一层后放行
+            self.setHealth(self.getMaxHealth());
         }
     }
 
@@ -441,7 +495,6 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(Entity.class)
 public abstract class EntityMixin {
 
-    // 只拦 KILLED/DISCARDED，不影响退档/换维度
     @Inject(method = "setRemoved", at = @At("HEAD"), cancellable = true)
     private void da$blockErasure(Entity.RemovalReason reason, CallbackInfo ci) {
         Entity self = (Entity) (Object) this;
@@ -466,9 +519,9 @@ license="MIT"
 
 [[mods]]
 modId="divineartifacts"
-version="1.3.0"
+version="1.5.0"
 displayName="Divine Artifacts"
-description='''Godslayer blade'''
+description='''Annihilation blade'''
 
 [[dependencies.divineartifacts]]
 modId="forge"
@@ -512,43 +565,43 @@ EOF
 
 cat > src/main/resources/assets/divineartifacts/lang/zh_cn.json <<'EOF'
 {
-  "item.divineartifacts.thunder_blade": "弑神者·终焉之刃",
-  "item.divineartifacts.thunder_blade.desc1": "攻击：直写血量 + 字段级抹除，玩家与泰坦无解",
-  "item.divineartifacts.thunder_blade.desc2": "右键：神罚——64 格内所有生物与玩家全部抹杀（冷却 10 秒）",
-  "item.divineartifacts.thunder_blade.desc3": "手持：Mixin 绝对防御，免疫伤害与抹除 · 无攻击间隔",
-  "item.divineartifacts.thunder_blade.judgement": "神罚降临：%s 个存在被抹除",
-  "item.divineartifacts.thunder_blade.erased": "你已被弑神者·终焉之刃世界级抹除"
+  "item.divineartifacts.annihilation_blade": "虚空吞噬者·湮灭之刃",
+  "item.divineartifacts.annihilation_blade.desc1": "被动：Tick 级先手抹除——128 格内非玩家实体每 0.05 秒被抹除一次",
+  "item.divineartifacts.annihilation_blade.desc2": "右键：湮灭神罚——所有维度非玩家生物与末影水晶全灭（冷却 5 秒）",
+  "item.divineartifacts.annihilation_blade.desc3": "手持：Mixin 绝对防御，免疫一切伤害与抹除 · 无攻击间隔",
+  "item.divineartifacts.annihilation_blade.desc4": "攻击：直写血量 + 字段级抹除，无视任何护甲与锁血",
+  "item.divineartifacts.annihilation_blade.judgement": "湮灭神罚：全维度 %s 个存在被抹除"
 }
 EOF
 
 cat > src/main/resources/assets/divineartifacts/lang/en_us.json <<'EOF'
 {
-  "item.divineartifacts.thunder_blade": "Godslayer: Blade of Finality",
-  "item.divineartifacts.thunder_blade.desc1": "Hit: direct health write + field-level erasure",
-  "item.divineartifacts.thunder_blade.desc2": "Use: Judgment - erase all mobs and players within 64 blocks (10s cooldown)",
-  "item.divineartifacts.thunder_blade.desc3": "Held: Mixin absolute defense - no attack cooldown",
-  "item.divineartifacts.thunder_blade.judgement": "Judgment: %s entities erased",
-  "item.divineartifacts.thunder_blade.erased": "You have been erased by the Godslayer Blade"
+  "item.divineartifacts.annihilation_blade": "Void Devourer: Blade of Annihilation",
+  "item.divineartifacts.annihilation_blade.desc1": "Passive: Tick-level erasure - all non-player entities within 128 blocks erased every 0.05s",
+  "item.divineartifacts.annihilation_blade.desc2": "Use: Annihilation Judgment - erase all non-player mobs and end crystals in ALL dimensions (5s cooldown)",
+  "item.divineartifacts.annihilation_blade.desc3": "Held: Mixin absolute defense - immune to all damage and erasure - no attack cooldown",
+  "item.divineartifacts.annihilation_blade.desc4": "Hit: direct health write + field-level erasure, bypasses all armor and lock-health",
+  "item.divineartifacts.annihilation_blade.judgement": "Annihilation Judgment: %s entities erased across all dimensions"
 }
 EOF
 
-cat > src/main/resources/assets/divineartifacts/models/item/thunder_blade.json <<'EOF'
+cat > src/main/resources/assets/divineartifacts/models/item/annihilation_blade.json <<'EOF'
 {
   "parent": "minecraft:item/handheld",
   "textures": { "layer0": "minecraft:item/netherite_sword" }
 }
 EOF
 
-cat > src/main/resources/data/divineartifacts/recipes/thunder_blade.json <<'EOF'
+cat > src/main/resources/data/divineartifacts/recipes/annihilation_blade.json <<'EOF'
 {
   "type": "minecraft:crafting_shaped",
-  "pattern": ["L", "N", "S"],
+  "pattern": ["E", "N", "B"],
   "key": {
-    "L": { "item": "minecraft:lightning_rod" },
+    "E": { "item": "minecraft:echo_shard" },
     "N": { "item": "minecraft:nether_star" },
-    "S": { "item": "minecraft:netherite_sword" }
+    "B": { "item": "minecraft:netherite_sword" }
   },
-  "result": { "item": "divineartifacts:thunder_blade" }
+  "result": { "item": "divineartifacts:annihilation_blade" }
 }
 EOF
 
